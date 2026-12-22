@@ -1,7 +1,6 @@
 // Vercel serverless function: POST /api/save-check
 // Saves one checked bill to Supabase: users -> expected -> bills -> line_items -> messages.
-// Rows for facts, files for bytes: the bill file goes to the private 'bills' Storage bucket,
-// and bills.file_url keeps its path. No names, phone or account numbers are ever sent here.
+// The bill file itself is never saved: it can show names, addresses and account numbers.
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -31,24 +30,6 @@ async function insertRows(table: string, rows: any[], upsert = false): Promise<a
   return res.json();
 }
 
-async function uploadFile(path: string, base64: string, mimeType: string): Promise<boolean> {
-  const res = await fetch(`${SUPABASE_URL}/storage/v1/object/bills/${path}`, {
-    method: 'POST',
-    headers: { ...authHeaders(), 'Content-Type': mimeType, 'x-upsert': 'true' },
-    body: Buffer.from(base64, 'base64'),
-  });
-  if (!res.ok) console.warn('Bill file upload failed:', res.status, await res.text());
-  return res.ok;
-}
-
-const EXT: Record<string, string> = {
-  'application/pdf': 'pdf',
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/jpg': 'jpg',
-  'image/webp': 'webp',
-};
-
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function handler(req: any, res: any) {
@@ -58,7 +39,7 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
-    const { userId, bill, lines = [], file, message } = req.body || {};
+    const { userId, bill, lines = [], message } = req.body || {};
     if (!bill || !Array.isArray(lines)) return res.status(400).json({ error: 'Missing bill or lines' });
 
     // 1. users (anonymous id kept in the browser; no personal details)
@@ -78,7 +59,6 @@ export default async function handler(req: any, res: any) {
     }
 
     // 3. bills
-    const fileType = file?.mimeType ? EXT[file.mimeType] || file.mimeType : null;
     const [billRow] = await insertRows('bills', [
       {
         user_id: uid,
@@ -88,21 +68,8 @@ export default async function handler(req: any, res: any) {
         period_label: bill.period || null,
         total: typeof bill.total === 'number' ? bill.total : null,
         currency: bill.currency || null,
-        file_type: fileType,
       },
     ]);
-
-    // Bill file -> Storage, link kept on the bills row
-    if (file?.data && file?.mimeType) {
-      const path = `${billRow.id}.${EXT[file.mimeType] || 'bin'}`;
-      if (await uploadFile(path, file.data, file.mimeType)) {
-        await fetch(`${SUPABASE_URL}/rest/v1/bills?id=eq.${billRow.id}`, {
-          method: 'PATCH',
-          headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-          body: JSON.stringify({ file_url: `bills/${path}` }),
-        });
-      }
-    }
 
     // 4. line_items
     const lineRows = await insertRows(
