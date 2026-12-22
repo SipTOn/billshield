@@ -185,7 +185,7 @@ export default function App() {
       setHistoryRecords(getAuditHistory());
 
       // Save to Supabase: all flagged charges explained by the user, no message needed
-      saveCheckToSupabase({ audit: updatedBill, file: uploadedFile });
+      saveCheckToSupabase({ audit: updatedBill });
     }
   };
 
@@ -233,7 +233,6 @@ export default function App() {
     // Save to Supabase: bill + lines + the message linked to the line it disputes
     saveCheckToSupabase({
       audit: auditedBill,
-      file: uploadedFile,
       disputedLine: selectedFlaggedLine,
       draft,
       finalMessage,
