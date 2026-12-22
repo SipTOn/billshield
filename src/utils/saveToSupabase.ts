@@ -1,7 +1,6 @@
 import { AuditedBill, BillLine } from '../types/bill';
 
 const USER_KEY = 'billshield_user_id';
-const MAX_FILE_BASE64 = 3_000_000; // keep the request under Vercel's 4.5 MB body limit
 
 function getAnonUserId(): string | undefined {
   try {
@@ -17,16 +16,16 @@ function getAnonUserId(): string | undefined {
 }
 
 // Fire-and-forget: saving must never block or break the user's flow.
+// The bill file itself is never sent here, because it can show names and account numbers.
 export async function saveCheckToSupabase(params: {
   audit: AuditedBill;
-  file?: { data: string; mimeType: string; name: string } | null;
   disputedLine?: BillLine | null;
   draft?: string;
   finalMessage?: string;
   wordsChanged?: number;
 }): Promise<void> {
   try {
-    const { audit, file, disputedLine, draft, finalMessage, wordsChanged } = params;
+    const { audit, disputedLine, draft, finalMessage, wordsChanged } = params;
     const lineIndex = disputedLine ? audit.lines.findIndex((l) => l.id === disputedLine.id) : -1;
 
     const body = {
@@ -47,7 +46,6 @@ export async function saveCheckToSupabase(params: {
         isMathMismatch: !!l.isMathMismatch,
         userRecognized: l.userRecognized,
       })),
-      file: file && file.data.length <= MAX_FILE_BASE64 ? { data: file.data, mimeType: file.mimeType, name: file.name } : undefined,
       message:
         lineIndex >= 0 && finalMessage
           ? { lineIndex, draft, final: finalMessage, wordsChanged }
